@@ -135,6 +135,8 @@
 
 /* ---------- top bar ---------- */
 .att-top {
+    position: relative;
+    z-index: 40;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -230,6 +232,10 @@
 
 .att-avatar {
     position: relative;
+    cursor: pointer;
+    padding: 0;
+    font-family: inherit;
+    transition: transform .15s ease;
     width: 40px;
     height: 40px;
     display: grid;
@@ -242,6 +248,117 @@
     font-size: .8rem;
     font-weight: 800;
     color: var(--ud-ink-2);
+}
+
+.att-avatar:active {
+    transform: scale(.94);
+}
+
+.att-avatar[aria-expanded="true"] {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ud-ink) 14%, transparent);
+}
+
+/* ---------- profile menu (logout) ---------- */
+.att-profile {
+    position: relative;
+}
+
+.att-menu {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 60;
+    width: 230px;
+    padding: 10px;
+    border-radius: 20px;
+    border: 1px solid var(--ud-card-line);
+    background: var(--ud-card-solid);
+    box-shadow: 0 20px 44px rgba(40, 30, 80, .22);
+    transform-origin: top right;
+    animation: att-pop .18s cubic-bezier(.2, .8, .2, 1);
+}
+
+.att-menu-user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 6px 12px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--ud-line);
+}
+
+.att-menu-user>div {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.att-menu-user strong {
+    font-size: .88rem;
+    font-weight: 800;
+    color: var(--ud-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.att-menu-user span:not(.att-menu-avatar) {
+    font-size: .72rem;
+    color: var(--ud-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.att-menu-avatar {
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--ud-solid);
+    color: var(--ud-on-solid);
+    font-size: .78rem;
+    font-weight: 800;
+}
+
+.att-menu-logout {
+    width: 100%;
+    height: 42px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 14px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: .86rem;
+    font-weight: 700;
+    color: var(--ud-neg);
+    background: color-mix(in srgb, var(--ud-neg) 10%, transparent);
+    transition: background .15s ease, transform .15s ease;
+}
+
+.att-menu-logout:hover {
+    background: color-mix(in srgb, var(--ud-neg) 18%, transparent);
+}
+
+.att-menu-logout:active {
+    transform: scale(.97);
+}
+
+.att-menu-logout:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+@keyframes att-pop {
+    from {
+        opacity: 0;
+        transform: translateY(-6px) scale(.95);
+    }
 }
 
 .att-online {
@@ -263,8 +380,24 @@
     grid-template-areas:
         "hero"
         "quick"
+        "insights"
         "latest"
-        "payment";
+        "payment"
+        "calendar";
+}
+
+/* columns: transparent on mobile (cards keep their grid areas / order),
+   real stacked columns on desktop so neither side leaves a gap */
+.att-col {
+    display: contents;
+}
+
+.att-col-left {
+    grid-area: left;
+}
+
+.att-col-right {
+    grid-area: right;
 }
 
 .att-hero {
@@ -283,14 +416,19 @@
     grid-area: payment;
 }
 
+.att-insights {
+    grid-area: insights;
+}
+
+.att-calendar {
+    grid-area: calendar;
+}
+
 @media (min-width: 900px) {
     .att-grid {
         grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-        grid-template-areas:
-            "hero latest"
-            "quick latest"
-            "payment latest";
-        grid-template-rows: auto auto 1fr;
+        grid-template-areas: "left right";
+        grid-template-rows: none;
         align-items: start;
     }
 }
@@ -526,6 +664,80 @@
     flex: 1;
     min-width: 0;
     padding-bottom: var(--att-label-h);
+    cursor: pointer;
+    outline: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.att-bar-col.active {
+    z-index: 5;
+}
+
+/* dim the other bars while one is selected */
+.att-chart-plot.has-active .att-bar-col:not(.active) .att-bar {
+    opacity: .4;
+}
+
+/* ---------- bar tooltip ---------- */
+.att-tip {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--att-label-h) + max(var(--att-plot-h) * var(--h) / 100, 6px) + 8px);
+    transform: translateX(-50%);
+    min-width: 104px;
+    padding: 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    align-items: center;
+    text-align: center;
+    white-space: nowrap;
+    border-radius: 14px;
+    background: var(--ud-solid);
+    color: var(--ud-on-solid);
+    box-shadow: 0 10px 24px rgba(20, 15, 40, .28);
+    pointer-events: none;
+    animation: att-tip-in .16s ease-out;
+}
+
+.att-bar-col.edge-start .att-tip {
+    left: 0;
+    transform: none;
+}
+
+.att-bar-col.edge-end .att-tip {
+    left: auto;
+    right: 0;
+    transform: none;
+}
+
+.att-tip-date {
+    font-size: .68rem;
+    font-weight: 600;
+    opacity: .7;
+}
+
+.att-tip strong {
+    font-size: .95rem;
+    font-weight: 800;
+    letter-spacing: -.02em;
+}
+
+.att-tip strong.neg {
+    color: #ff8a8a;
+}
+
+.att-tip-note {
+    font-size: .64rem;
+    font-weight: 600;
+    color: #ffb48a;
+}
+
+@keyframes att-tip-in {
+    from {
+        opacity: 0;
+        margin-bottom: -4px;
+    }
 }
 
 .att-bar-track {
@@ -544,7 +756,7 @@
     border-radius: 11px 11px 2px 2px;
     overflow: hidden;
     background: var(--ud-bar);
-    transition: height .5s cubic-bezier(.2, .8, .2, 1);
+    transition: height .5s cubic-bezier(.2, .8, .2, 1), opacity .2s ease;
     animation: att-grow .7s cubic-bezier(.2, .8, .2, 1) backwards;
     animation-delay: calc(var(--i, 0) * 55ms);
 }
@@ -1295,5 +1507,589 @@
     .att-toggle-thumb,
     .att-bar {
         transition: none;
+    }
+}
+
+/* ---------- today's insights ---------- */
+.att-insights {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.att-goal-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: .82rem;
+    font-weight: 600;
+    color: var(--ud-ink-2);
+}
+
+.att-goal-row span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.att-goal-row strong {
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: var(--ud-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+.att-goal-track {
+    height: 10px;
+    margin-top: 8px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--ud-line);
+}
+
+.att-goal-track span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--ud-orange);
+    transition: width .7s cubic-bezier(.2, .8, .2, 1);
+}
+
+.att-goal-track span.done {
+    background: var(--ud-pos);
+}
+
+.att-goal-note {
+    margin: 8px 0 0;
+    font-size: .76rem;
+    font-weight: 500;
+    color: var(--ud-muted);
+}
+
+.att-insight-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.att-insight {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding: 12px;
+    border-radius: 18px;
+    border: 1px solid var(--ud-pill-line);
+    background: var(--ud-pill);
+}
+
+.att-insight-icon {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 6px;
+    border-radius: 50%;
+    background: var(--ud-solid);
+    color: var(--ud-on-solid);
+}
+
+.att-insight>span:not(.att-insight-icon) {
+    font-size: .74rem;
+    font-weight: 600;
+    color: var(--ud-muted);
+}
+
+.att-insight strong {
+    font-size: 1.1rem;
+    font-weight: 800;
+    letter-spacing: -.03em;
+    color: var(--ud-ink);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.att-insight em {
+    font-style: normal;
+    font-size: .7rem;
+    font-weight: 600;
+    color: var(--ud-ink-2);
+}
+
+.att-hours-bars {
+    height: 54px;
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.att-hours-bar {
+    flex: 1;
+    min-width: 0;
+    border-radius: 4px 4px 1px 1px;
+    background: var(--ud-bar);
+    transition: height .5s cubic-bezier(.2, .8, .2, 1);
+}
+
+.att-hours-bar.empty {
+    height: 4px;
+    background: var(--ud-bar-empty);
+}
+
+.att-hours-bar.now {
+    background: var(--ud-orange);
+}
+
+.att-hours-axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 8px;
+    font-size: .7rem;
+    font-weight: 600;
+    color: var(--ud-muted);
+}
+
+
+/* ---------- theme toggle ---------- */
+.att-theme-btn {
+    overflow: hidden;
+}
+
+.att-theme-icon {
+    display: grid;
+    place-items: center;
+    animation: att-theme-swap .35s cubic-bezier(.2, .8, .2, 1);
+}
+
+@keyframes att-theme-swap {
+    from {
+        opacity: 0;
+        transform: rotate(-90deg) scale(.5);
+    }
+}
+
+@media (max-width: 380px) {
+    .att-top-right {
+        gap: 6px;
+    }
+
+    .att-top-right .att-date-pill {
+        padding: 0 11px;
+    }
+}
+
+
+/* ---------- profit calendar ---------- */
+.att-calendar {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.att-cal-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.att-cal-nav span {
+    min-width: 104px;
+    text-align: center;
+    font-size: .78rem;
+    font-weight: 700;
+    color: var(--ud-ink-2);
+}
+
+.att-cal-nav button {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--ud-pill-line);
+    border-radius: 50%;
+    background: var(--ud-pill);
+    color: var(--ud-ink);
+    cursor: pointer;
+}
+
+.att-cal-nav button:disabled {
+    opacity: .35;
+    cursor: default;
+}
+
+.att-cal-week,
+.att-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.att-cal-week span {
+    text-align: center;
+    font-size: .7rem;
+    font-weight: 700;
+    color: var(--ud-muted);
+}
+
+.att-cal-day {
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: var(--ud-pill);
+    color: var(--ud-ink);
+    font-family: inherit;
+    font-size: .8rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: transform .12s ease, box-shadow .15s ease;
+}
+
+.att-cal-day.has {
+    background: color-mix(in srgb, var(--ud-orange) calc(18% + var(--lvl) * 62%), transparent);
+}
+
+.att-cal-day.has.loss {
+    background: color-mix(in srgb, var(--ud-neg) calc(18% + var(--lvl) * 50%), transparent);
+}
+
+.att-cal-day.future {
+    color: var(--ud-muted);
+    background: transparent;
+}
+
+.att-cal-day.today {
+    border-color: var(--ud-orange);
+}
+
+.att-cal-day.selected {
+    background: var(--ud-solid);
+    color: var(--ud-on-solid);
+}
+
+.att-cal-day:active {
+    transform: scale(.92);
+}
+
+.att-cal-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ud-line);
+}
+
+.att-cal-foot>div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.att-cal-foot>div:last-child {
+    text-align: right;
+}
+
+.att-cal-foot span {
+    font-size: .74rem;
+    font-weight: 600;
+    color: var(--ud-muted);
+}
+
+.att-cal-foot strong {
+    font-size: 1.05rem;
+    font-weight: 800;
+    letter-spacing: -.03em;
+    font-variant-numeric: tabular-nums;
+}
+
+.att-cal-foot strong.neg {
+    color: var(--ud-neg);
+}
+
+
+@media (min-width: 900px) {
+    .att-col {
+        display: flex;
+        flex-direction: column;
+        gap: clamp(14px, 2vw, 20px);
+        min-width: 0;
+    }
+}
+
+/* hourly strip: friendly note while there are no bills */
+.att-hours-bars {
+    position: relative;
+}
+
+.att-hours-empty {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 10px;
+    text-align: center;
+    font-size: .76rem;
+    font-weight: 600;
+    color: var(--ud-muted);
+    pointer-events: none;
+}
+
+
+/* ---------- calendar: month / year picker ---------- */
+.att-calendar .att-payment-head {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.att-cal-nav .att-cal-title {
+    width: auto;
+    height: 28px;
+    min-width: 128px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-family: inherit;
+    font-size: .78rem;
+    font-weight: 700;
+    color: var(--ud-ink);
+}
+
+.att-cal-nav .att-cal-title[aria-expanded="true"] {
+    background: var(--ud-solid);
+    color: var(--ud-on-solid);
+}
+
+.att-cal-today {
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: .74rem;
+    font-weight: 700;
+    color: var(--ud-orange);
+    background: color-mix(in srgb, var(--ud-orange) 14%, transparent);
+}
+
+.att-cal-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    animation: att-tip-in .18s ease-out;
+}
+
+.att-cal-year {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+}
+
+.att-cal-year strong {
+    min-width: 64px;
+    text-align: center;
+    font-size: 1.1rem;
+    font-weight: 800;
+    letter-spacing: -.02em;
+}
+
+.att-cal-year button {
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--ud-pill-line);
+    border-radius: 50%;
+    background: var(--ud-pill);
+    color: var(--ud-ink);
+    cursor: pointer;
+}
+
+.att-cal-months {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.att-cal-month {
+    min-height: 58px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: var(--ud-pill);
+    color: var(--ud-ink);
+    font-family: inherit;
+    font-size: .86rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform .12s ease;
+}
+
+.att-cal-month em {
+    font-style: normal;
+    font-size: .7rem;
+    font-weight: 700;
+    color: var(--ud-pos);
+}
+
+.att-cal-month em.neg {
+    color: var(--ud-neg);
+}
+
+.att-cal-month.today {
+    border-color: var(--ud-orange);
+}
+
+.att-cal-month.selected {
+    background: var(--ud-solid);
+    color: var(--ud-on-solid);
+}
+
+.att-cal-month.selected em {
+    color: inherit;
+    opacity: .8;
+}
+
+.att-cal-month:active {
+    transform: scale(.94);
+}
+
+
+/* ---------- calendar: smooth month transitions ---------- */
+.att-cal-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    animation: att-cal-fade .3s ease-out;
+}
+
+.att-calendar[data-dir="next"] .att-cal-body {
+    animation: att-cal-next .42s cubic-bezier(.2, .8, .2, 1);
+}
+
+.att-calendar[data-dir="prev"] .att-cal-body {
+    animation: att-cal-prev .42s cubic-bezier(.2, .8, .2, 1);
+}
+
+.att-cal-blank {
+    aspect-ratio: 1;
+}
+
+/* days pop in one after another */
+.att-cal-day {
+    animation: att-cal-pop .38s cubic-bezier(.2, .8, .2, 1) backwards;
+    animation-delay: calc(min(var(--d, 0), 31) * 8ms);
+}
+
+/* month title slides with the direction */
+.att-cal-title-text {
+    display: inline-block;
+    animation: att-cal-fade .3s ease-out;
+}
+
+.att-calendar[data-dir="next"] .att-cal-title-text {
+    animation: att-cal-next-sm .35s cubic-bezier(.2, .8, .2, 1);
+}
+
+.att-calendar[data-dir="prev"] .att-cal-title-text {
+    animation: att-cal-prev-sm .35s cubic-bezier(.2, .8, .2, 1);
+}
+
+.att-cal-today {
+    animation: att-cal-chip .3s cubic-bezier(.2, .8, .2, 1);
+    transition: transform .15s ease, background .15s ease;
+}
+
+.att-cal-today:hover {
+    background: color-mix(in srgb, var(--ud-orange) 24%, transparent);
+}
+
+.att-cal-today:active {
+    transform: scale(.94);
+}
+
+.att-cal-nav button,
+.att-cal-year button {
+    transition: transform .15s ease, background .2s ease, color .2s ease;
+}
+
+.att-cal-nav button:active:not(:disabled),
+.att-cal-year button:active {
+    transform: scale(.9);
+}
+
+.att-cal-month {
+    animation: att-cal-pop .35s cubic-bezier(.2, .8, .2, 1) backwards;
+}
+
+.att-cal-month:nth-child(3n + 2) { animation-delay: 30ms; }
+.att-cal-month:nth-child(3n) { animation-delay: 60ms; }
+
+@keyframes att-cal-next {
+    from {
+        opacity: 0;
+        transform: translateX(28px);
+    }
+}
+
+@keyframes att-cal-prev {
+    from {
+        opacity: 0;
+        transform: translateX(-28px);
+    }
+}
+
+@keyframes att-cal-next-sm {
+    from {
+        opacity: 0;
+        transform: translateX(12px);
+    }
+}
+
+@keyframes att-cal-prev-sm {
+    from {
+        opacity: 0;
+        transform: translateX(-12px);
+    }
+}
+
+@keyframes att-cal-fade {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}
+
+@keyframes att-cal-pop {
+    from {
+        opacity: 0;
+        transform: scale(.8);
+    }
+}
+
+@keyframes att-cal-chip {
+    from {
+        opacity: 0;
+        transform: scale(.7);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .att-cal-body,
+    .att-cal-day,
+    .att-cal-month,
+    .att-cal-title-text,
+    .att-cal-today {
+        animation: none !important;
     }
 }

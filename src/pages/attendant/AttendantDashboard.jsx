@@ -3,14 +3,23 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Banknote,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
   CreditCard,
   Eye,
   EyeOff,
+  Hourglass,
+  LogOut,
+  Moon,
   Plus,
   ReceiptText,
   RefreshCw,
   Search,
   Smartphone,
+  Sun,
+  Target,
+  Trophy,
   WalletCards,
   Zap,
 } from "lucide-react";
@@ -165,6 +174,15 @@ function getNiceMax(value) {
   return step * pow;
 }
 
+const HOUR_START = 8;
+const HOUR_END = 21;
+
+function formatHour(hour) {
+  const h = hour % 12 || 12;
+
+  return `${h} ${hour < 12 ? "AM" : "PM"}`;
+}
+
 function formatSigned(value) {
   const number = Math.round(Number(value) || 0);
   const text = Math.abs(number).toLocaleString("en-IN");
@@ -253,7 +271,7 @@ const QUICK_ACTIONS = [
 /* ------------------------------------------------------------------ */
 
 export default function AttendantDashboard() {
-  const { user, profile } = useAuth();
+  const { user, profile, logout, signOut } = useAuth();
 
   const {
     transactions: rawTransactions,
@@ -351,6 +369,11 @@ export default function AttendantDashboard() {
 
         return {
           label,
+          fullLabel: day.toLocaleDateString("en-IN", {
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+          }),
           showLabel: true,
           key: getDateKey(day),
           total: 0,
@@ -376,6 +399,10 @@ export default function AttendantDashboard() {
       // one thin bar per day, labels on 1 / 8 / 15 / 22 / 29
       buckets = Array.from({ length: daysInMonth }, (_, index) => ({
         label: String(index + 1),
+        fullLabel: new Date(year, month, index + 1).toLocaleDateString(
+          "en-IN",
+          { weekday: "short", day: "numeric", month: "short" }
+        ),
         showLabel: index % 7 === 0,
         total: 0,
         future: index + 1 > todayDate,
@@ -445,6 +472,107 @@ export default function AttendantDashboard() {
     return () => clearTimeout(timer);
   }, [chart, range]);
 
+  /* ---- bar tooltip (hover on desktop, tap on touch) ---- */
+  const [activeBar, setActiveBar] = useState(null);
+  const pointerTypeRef = useRef("mouse");
+  const plotRef = useRef(null);
+
+  useEffect(() => {
+    setActiveBar(null);
+  }, [range]);
+
+  useEffect(() => {
+    if (activeBar === null) return undefined;
+
+    const close = (event) => {
+      if (plotRef.current && !plotRef.current.contains(event.target)) {
+        setActiveBar(null);
+      }
+    };
+
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [activeBar]);
+
+  const handleBarClick = (index) => {
+    if (pointerTypeRef.current === "mouse") {
+      setActiveBar(index);
+    } else {
+      setActiveBar((current) => (current === index ? null : index));
+    }
+  };
+
+  /* ---- light / dark mode (styles key off <html data-theme>) ---- */
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === "undefined") return "light";
+
+    const current = document.documentElement.getAttribute("data-theme");
+    if (current === "dark" || current === "light") return current;
+
+    try {
+      const saved = localStorage.getItem("theme");
+      if (saved === "dark" || saved === "light") return saved;
+    } catch {
+      /* storage unavailable */
+    }
+
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+
+    try {
+      localStorage.setItem("theme", theme);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [theme]);
+
+  /* ---- profile menu (logout) ---- */
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const profileRef = useRef(null);
+
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+
+    const close = (event) => {
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (event) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  const handleLogout = async () => {
+    const doLogout = logout || signOut;
+
+    if (typeof doLogout !== "function") {
+      console.warn("useAuth() must expose logout() or signOut()");
+      return;
+    }
+
+    try {
+      setLoggingOut(true);
+      await doLogout();
+    } catch (err) {
+      console.error("Logout failed", err);
+      setLoggingOut(false);
+    }
+  };
+
   const todayProfit = useMemo(() => {
     const todayKey = getDateKey();
 
@@ -493,6 +621,172 @@ export default function AttendantDashboard() {
 
   const paymentTotal = totals.cash + totals.upi + totals.card;
 
+  /* ---------- today's insights ---------- */
+  const insights = useMemo(() => {
+    const hours = Array.from(
+      { length: HOUR_END - HOUR_START + 1 },
+      (_, index) => ({ hour: HOUR_START + index, count: 0 })
+    );
+    let pending = 0;
+
+    todayTransactions.forEach((transaction) => {
+      if (getStatusKey(transaction.status) === "pending") pending += 1;
+
+      const date = getTransactionDate(transaction);
+
+      if (!date || !transaction.createdAt) return;
+
+      const hour = Math.min(Math.max(date.getHours(), HOUR_START), HOUR_END);
+
+      hours[hour - HOUR_START].count += 1;
+    });
+
+    const peak = hours.reduce(
+      (best, item) => (item.count > best.count ? item : best),
+      { hour: null, count: 0 }
+    );
+
+    const best = chart.bars.reduce(
+      (top, bar) => (!bar.future && bar.total > top.total ? bar : top),
+      { total: 0 }
+    );
+
+    const average = chart.dailyAverage;
+    const goalPercent =
+      average > 0 ? Math.max(Math.round((todayProfit / average) * 100), 0) : 0;
+
+    return {
+      hours,
+      pending,
+      peak,
+      best,
+      maxCount: Math.max(peak.count, 1),
+      avgBill:
+        totals.transactions > 0 ? totals.sales / totals.transactions : 0,
+      goalPercent,
+    };
+  }, [todayTransactions, chart, todayProfit, totals]);
+
+  const currentHour = new Date().getHours();
+
+  /* ---------- profit calendar ---------- */
+  const [calMonth, setCalMonth] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
+  const [calSelected, setCalSelected] = useState(() => getDateKey());
+  // slide direction for the month change animation: 1 next, -1 prev, 0 fade
+  const [calDir, setCalDir] = useState(0);
+
+  const calendar = useMemo(() => {
+    const { year, month } = calMonth;
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const lead = (new Date(year, month, 1).getDay() + 6) % 7; // Monday first
+    const todayKey = getDateKey();
+
+    const byDay = {};
+    registerProfit.forEach((entry) => {
+      byDay[entry.dateKey] = (byDay[entry.dateKey] || 0) + entry.profit;
+    });
+
+    const days = Array.from({ length: daysInMonth }, (_, index) => {
+      const date = new Date(year, month, index + 1);
+      const key = getDateKey(date);
+
+      return {
+        key,
+        day: index + 1,
+        total: byDay[key] || 0,
+        has: key in byDay,
+        today: key === todayKey,
+        future: key > todayKey,
+        label: date.toLocaleDateString("en-IN", {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+        }),
+      };
+    });
+
+    const max = Math.max(...days.map((d) => Math.abs(d.total)), 1);
+    const total = days.reduce((sum, d) => sum + d.total, 0);
+    const active = days.filter((d) => d.has && d.total !== 0).length;
+
+    return {
+      lead,
+      trail: Math.max(42 - lead - daysInMonth, 0),
+      days,
+      max,
+      total,
+      active,
+      title: new Date(year, month, 1).toLocaleDateString("en-IN", {
+        month: "long",
+        year: "numeric",
+      }),
+      isCurrent:
+        year === new Date().getFullYear() && month === new Date().getMonth(),
+    };
+  }, [calMonth, registerProfit]);
+
+  const shiftMonth = (delta) => {
+    setCalDir(delta > 0 ? 1 : -1);
+    setCalMonth(({ year, month }) => {
+      const next = new Date(year, month + delta, 1);
+      return { year: next.getFullYear(), month: next.getMonth() };
+    });
+    setCalSelected(null);
+  };
+
+  /* month / year picker: jump to any month of any year */
+  const [calPickerOpen, setCalPickerOpen] = useState(false);
+  const [calPickerYear, setCalPickerYear] = useState(() =>
+    new Date().getFullYear()
+  );
+
+  const monthTotals = useMemo(() => {
+    const map = {};
+
+    registerProfit.forEach((entry) => {
+      const key = String(entry.dateKey || "").slice(0, 7);
+
+      if (key) map[key] = (map[key] || 0) + entry.profit;
+    });
+
+    return map;
+  }, [registerProfit]);
+
+  const togglePicker = () => {
+    setCalDir(0);
+    setCalPickerYear(calMonth.year);
+    setCalPickerOpen((open) => !open);
+  };
+
+  const pickMonth = (month) => {
+    setCalDir(
+      calPickerYear * 12 + month >= calMonth.year * 12 + calMonth.month ? 1 : -1
+    );
+    setCalMonth({ year: calPickerYear, month });
+    setCalSelected(null);
+    setCalPickerOpen(false);
+  };
+
+  const goToday = () => {
+    const now = new Date();
+
+    setCalDir(
+      now.getFullYear() * 12 + now.getMonth() >=
+        calMonth.year * 12 + calMonth.month
+        ? 1
+        : -1
+    );
+    setCalMonth({ year: now.getFullYear(), month: now.getMonth() });
+    setCalPickerYear(now.getFullYear());
+    setCalSelected(getDateKey());
+    setCalPickerOpen(false);
+  };
+
+  const calPicked = calendar.days.find((d) => d.key === calSelected) || null;
+
   const attendantName =
     profile?.name ||
     profile?.displayName ||
@@ -533,6 +827,20 @@ export default function AttendantDashboard() {
             {hideAmounts ? <EyeOff size={16} /> : <Eye size={16} />}
           </button>
 
+          <button
+            type="button"
+            className="att-pill att-icon-pill att-theme-btn"
+            onClick={() => setTheme((value) => (value === "dark" ? "light" : "dark"))}
+            aria-label={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
+            title={theme === "dark" ? "Light mode" : "Dark mode"}
+          >
+            <span className="att-theme-icon" key={theme}>
+              {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+            </span>
+          </button>
+
           <span className="att-pill att-date-pill">
             <span className="att-live-pulse" />
             {new Date().toLocaleDateString("en-IN", {
@@ -541,9 +849,41 @@ export default function AttendantDashboard() {
             })}
           </span>
 
-          <div className="att-avatar" aria-label="Signed in">
-            {initials || "A"}
-            <span className="att-online" />
+          <div className="att-profile" ref={profileRef}>
+            <button
+              type="button"
+              className="att-avatar"
+              aria-label="Account menu"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              {initials || "A"}
+              <span className="att-online" />
+            </button>
+
+            {menuOpen && (
+              <div className="att-menu" role="menu">
+                <div className="att-menu-user">
+                  <span className="att-menu-avatar">{initials || "A"}</span>
+                  <div>
+                    <strong>{attendantName}</strong>
+                    <span>{user?.email || "Signed in"}</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="att-menu-logout"
+                  onClick={handleLogout}
+                  disabled={loggingOut}
+                >
+                  <LogOut size={16} />
+                  {loggingOut ? "Logging out…" : "Logout"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -561,6 +901,8 @@ export default function AttendantDashboard() {
       )}
 
       <div className="att-grid">
+        {/* ---- left column ---- */}
+        <div className="att-col att-col-left">
         {/* ============ HERO ============ */}
         <section className="att-card att-hero">
           <div className="att-hero-head">
@@ -615,17 +957,63 @@ export default function AttendantDashboard() {
               </div>
 
               <div
+                ref={plotRef}
                 className={`att-chart-plot ${plot.range}${
                   collapsing ? " collapsing" : ""
-                }`}
+                }${activeBar !== null ? " has-active" : ""}`}
                 key={plot.range}
               >
-                {plot.bars.map((bar, index) => (
+                {plot.bars.map((bar, index) => {
+                  const ratio = index / Math.max(plot.bars.length - 1, 1);
+                  const edge =
+                    ratio < 0.18 ? " edge-start" : ratio > 0.82 ? " edge-end" : "";
+
+                  return (
                   <div
-                    className="att-bar-col"
+                    className={`att-bar-col${
+                      activeBar === index ? " active" : ""
+                    }${edge}`}
                     key={`${bar.label}-${index}`}
-                    style={{ "--i": index }}
+                    style={{
+                      "--i": index,
+                      "--h": bar.total > 0 ? bar.height : 0,
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${bar.fullLabel}: ${
+                      hideAmounts ? "hidden" : formatSigned(bar.total)
+                    }`}
+                    onPointerDown={(event) => {
+                      pointerTypeRef.current = event.pointerType;
+                    }}
+                    onPointerEnter={(event) => {
+                      if (event.pointerType === "mouse") setActiveBar(index);
+                    }}
+                    onPointerLeave={(event) => {
+                      if (event.pointerType === "mouse") setActiveBar(null);
+                    }}
+                    onClick={() => handleBarClick(index)}
+                    onFocus={() => setActiveBar(index)}
+                    onBlur={() => setActiveBar(null)}
                   >
+                    {activeBar === index && (
+                      <div className="att-tip" role="tooltip">
+                        <span className="att-tip-date">{bar.fullLabel}</span>
+                        <strong
+                          className={bar.total < 0 ? "neg" : ""}
+                        >
+                          {hideAmounts
+                            ? "₹ ••••"
+                            : bar.future
+                              ? "No data yet"
+                              : formatSigned(bar.total)}
+                        </strong>
+                        {!hideAmounts && !bar.future && bar.over > 0 && (
+                          <span className="att-tip-note">Above daily average</span>
+                        )}
+                      </div>
+                    )}
+
                     <div className="att-bar-track">
                       <div
                         className={`att-bar${bar.current ? " current" : ""}${
@@ -634,7 +1022,6 @@ export default function AttendantDashboard() {
                         style={{
                           height: bar.total > 0 ? `${bar.height}%` : undefined,
                         }}
-                        title={hideAmounts ? "" : formatSigned(bar.total)}
                       >
                         {bar.base > 0 && (
                           <span
@@ -661,7 +1048,8 @@ export default function AttendantDashboard() {
                       </span>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -709,6 +1097,130 @@ export default function AttendantDashboard() {
           ))}
         </section>
 
+        {/* ============ TODAY'S INSIGHTS ============ */}
+        <section className="att-card att-insights">
+          <div className="att-payment-head">
+            <h2>Today's insights</h2>
+            <span>Live</span>
+          </div>
+
+          <div className="att-goal">
+            <div className="att-goal-row">
+              <span>
+                <Target size={15} />
+                Goal: daily average profit
+              </span>
+              <strong>
+                {hideAmounts || chart.dailyAverage <= 0
+                  ? "—"
+                  : `${insights.goalPercent}%`}
+              </strong>
+            </div>
+
+            <div className="att-goal-track" aria-hidden="true">
+              <span
+                className={insights.goalPercent >= 100 ? "done" : ""}
+                style={{
+                  width: `${hideAmounts ? 0 : Math.min(insights.goalPercent, 100)}%`,
+                }}
+              />
+            </div>
+
+            <p className="att-goal-note">
+              {hideAmounts
+                ? "Amounts hidden"
+                : chart.dailyAverage <= 0
+                  ? "Close a register to start tracking your goal"
+                  : insights.goalPercent >= 100
+                    ? "You've beaten your daily average"
+                    : `${formatSigned(
+                        Math.max(chart.dailyAverage - todayProfit, 0)
+                      )} more to reach your daily average`}
+            </p>
+          </div>
+
+          <div className="att-insight-grid">
+            <div className="att-insight">
+              <span className="att-insight-icon">
+                <ReceiptText size={16} />
+              </span>
+              <span>Avg bill</span>
+              <strong>{money(insights.avgBill)}</strong>
+            </div>
+
+            <div className="att-insight">
+              <span className="att-insight-icon">
+                <Hourglass size={16} />
+              </span>
+              <span>Pending bills</span>
+              <strong>{insights.pending}</strong>
+            </div>
+
+            <div className="att-insight">
+              <span className="att-insight-icon">
+                <Clock size={16} />
+              </span>
+              <span>Peak hour</span>
+              <strong>
+                {insights.peak.hour === null
+                  ? "—"
+                  : formatHour(insights.peak.hour)}
+              </strong>
+            </div>
+
+            <div className="att-insight">
+              <span className="att-insight-icon">
+                <Trophy size={16} />
+              </span>
+              <span>Best {range === "week" ? "day this week" : "day this month"}</span>
+              <strong>
+                {insights.best.total > 0
+                  ? hideAmounts
+                    ? "₹ ••••"
+                    : formatSigned(insights.best.total)
+                  : "—"}
+              </strong>
+              {insights.best.total > 0 && (
+                <em>{insights.best.fullLabel}</em>
+              )}
+            </div>
+          </div>
+
+          <div className="att-hours">
+            <div className="att-hours-bars">
+              {insights.peak.count === 0 && (
+                <span className="att-hours-empty">No bills yet today</span>
+              )}
+              {insights.hours.map((item) => (
+                <span
+                  key={item.hour}
+                  className={`att-hours-bar${
+                    item.hour === currentHour ? " now" : ""
+                  }${item.count === 0 ? " empty" : ""}`}
+                  style={{
+                    height:
+                      item.count > 0
+                        ? `${Math.max((item.count / insights.maxCount) * 100, 16)}%`
+                        : undefined,
+                  }}
+                  title={`${formatHour(item.hour)} · ${item.count} bill${
+                    item.count === 1 ? "" : "s"
+                  }`}
+                />
+              ))}
+            </div>
+            <div className="att-hours-axis">
+              <span>{formatHour(HOUR_START)}</span>
+              <span>Bills by hour</span>
+              <span>{formatHour(HOUR_END)}</span>
+            </div>
+          </div>
+        </section>
+
+        </div>
+
+        {/* ---- right column ---- */}
+        <div className="att-col att-col-right">
         {/* ============ LATEST ============ */}
         <section className="att-card att-latest">
           <div className="att-latest-head">
@@ -908,6 +1420,182 @@ export default function AttendantDashboard() {
             })}
           </div>
         </section>
+        {/* ============ PROFIT CALENDAR ============ */}
+        <section
+          className="att-card att-calendar"
+          data-dir={calDir > 0 ? "next" : calDir < 0 ? "prev" : "none"}
+        >
+          <div className="att-payment-head">
+            <h2>Profit calendar</h2>
+
+            <div className="att-cal-nav">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                aria-label="Previous month"
+              >
+                <ChevronLeft size={16} />
+              </button>
+
+              <button
+                type="button"
+                className="att-cal-title"
+                onClick={togglePicker}
+                aria-expanded={calPickerOpen}
+                aria-label="Choose month and year"
+              >
+                <span className="att-cal-title-text" key={calendar.title}>
+                  {calendar.title}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                aria-label="Next month"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+
+            {!calendar.isCurrent && (
+              <button type="button" className="att-cal-today" onClick={goToday}>
+                Today
+              </button>
+            )}
+          </div>
+
+          {calPickerOpen ? (
+            <div className="att-cal-picker">
+              <div className="att-cal-year">
+                <button
+                  type="button"
+                  onClick={() => setCalPickerYear((y) => y - 1)}
+                  aria-label="Previous year"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <strong>{calPickerYear}</strong>
+                <button
+                  type="button"
+                  onClick={() => setCalPickerYear((y) => y + 1)}
+                  aria-label="Next year"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+
+              <div className="att-cal-months">
+                {Array.from({ length: 12 }, (_, month) => {
+                  const key = `${calPickerYear}-${String(month + 1).padStart(2, "0")}`;
+                  const total = monthTotals[key];
+                  const now = new Date();
+
+                  return (
+                    <button
+                      type="button"
+                      key={key}
+                      className={`att-cal-month${
+                        calMonth.year === calPickerYear && calMonth.month === month
+                          ? " selected"
+                          : ""
+                      }${
+                        now.getFullYear() === calPickerYear &&
+                        now.getMonth() === month
+                          ? " today"
+                          : ""
+                      }${total !== undefined ? " has" : ""}`}
+                      onClick={() => pickMonth(month)}
+                    >
+                      <span>
+                        {new Date(calPickerYear, month, 1).toLocaleDateString(
+                          "en-IN",
+                          { month: "short" }
+                        )}
+                      </span>
+                      {total !== undefined && (
+                        <em className={total < 0 ? "neg" : ""}>
+                          {hideAmounts ? "••" : formatCompact(total)}
+                        </em>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div
+              className="att-cal-body"
+              key={`${calMonth.year}-${calMonth.month}`}
+            >
+          <div className="att-cal-week" aria-hidden="true">
+            {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => (
+              <span key={i}>{d}</span>
+            ))}
+          </div>
+
+          <div className="att-cal-grid">
+            {Array.from({ length: calendar.lead }, (_, i) => (
+              <span key={`b${i}`} className="att-cal-blank" />
+            ))}
+
+            {calendar.days.map((d, dayIndex) => (
+              <button
+                type="button"
+                key={d.key}
+                className={`att-cal-day${d.today ? " today" : ""}${
+                  d.key === calSelected ? " selected" : ""
+                }${d.total < 0 ? " loss" : ""}${d.future ? " future" : ""}${
+                  d.has && d.total !== 0 ? " has" : ""
+                }`}
+                style={{
+                  "--lvl": Math.abs(d.total) / calendar.max,
+                  "--d": dayIndex,
+                }}
+                onClick={() =>
+                  setCalSelected((cur) => (cur === d.key ? null : d.key))
+                }
+                aria-label={`${d.label}: ${
+                  hideAmounts ? "hidden" : formatSigned(d.total)
+                }`}
+              >
+                {d.day}
+              </button>
+            ))}
+
+            {Array.from({ length: calendar.trail }, (_, i) => (
+              <span key={`t${i}`} className="att-cal-blank" />
+            ))}
+          </div>
+
+          <div className="att-cal-foot">
+            <div>
+              <span>{calPicked ? calPicked.label : "Month total"}</span>
+              <strong
+                className={
+                  (calPicked ? calPicked.total : calendar.total) < 0 ? "neg" : ""
+                }
+              >
+                {hideAmounts
+                  ? "₹ ••••"
+                  : calPicked
+                    ? calPicked.future
+                      ? "No data yet"
+                      : formatSigned(calPicked.total)
+                    : formatSigned(calendar.total)}
+              </strong>
+            </div>
+
+            <div>
+              <span>Active days</span>
+              <strong>{calendar.active}</strong>
+            </div>
+          </div>
+            </div>
+          )}
+        </section>
+
+        </div>
       </div>
 
       {/* FLOATING CALCULATOR */}
