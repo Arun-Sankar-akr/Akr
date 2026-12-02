@@ -20,7 +20,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import {
   Banknote,
@@ -56,6 +56,7 @@ import {
   Maximize2,
   Minimize2,
   Printer,
+  CalendarDays,
 } from "lucide-react";
 
 import FloatingCalculator from "./FloatingCalculator";
@@ -904,6 +905,7 @@ export default function CashRegister() {
   } = useAuth();
 
   const navigate = useNavigate();
+  const location = useLocation();
 
   // ----------------------------------------------------------
   // THEME  (light / dark) - shared by the whole website. Clicking
@@ -922,6 +924,10 @@ export default function CashRegister() {
   const [loading, setLoading] =
     useState(true);
 
+  // Days marked "Holiday" from the dashboard popup (no cash session).
+  const [holidays, setHolidays] =
+    useState([]);
+
   const [error, setError] =
     useState("");
 
@@ -930,6 +936,11 @@ export default function CashRegister() {
 
   const [statusFilter, setStatusFilter] =
     useState("all");
+
+  // "YYYY-MM" of the month shown in Cash sessions ("all" = every month).
+  // Starts on the current month; "" is replaced by it below.
+  const [monthFilter, setMonthFilter] =
+    useState("");
 
   const [showOpenModal, setShowOpenModal] =
     useState(false);
@@ -1409,6 +1420,36 @@ export default function CashRegister() {
   ]);
 
   // ----------------------------------------------------------
+  // HOLIDAYS  (days marked "Holiday" - shown in Cash sessions)
+  // ----------------------------------------------------------
+
+  useEffect(() => {
+    if (!user?.uid || !role) {
+      setHolidays([]);
+      return undefined;
+    }
+
+    const holidaysRef = collection(db, "cashHolidays");
+
+    const holidayQuery =
+      role === "admin"
+        ? query(holidaysRef)
+        : query(holidaysRef, where("attendantId", "==", user.uid));
+
+    return onSnapshot(
+      holidayQuery,
+      (snapshot) =>
+        setHolidays(
+          snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))
+        ),
+      (firebaseError) => {
+        console.error("Holiday Firestore error:", firebaseError);
+        setHolidays([]);
+      }
+    );
+  }, [user?.uid, role]);
+
+  // ----------------------------------------------------------
   // TODAY
   // ----------------------------------------------------------
 
@@ -1681,6 +1722,38 @@ export default function CashRegister() {
     );
   }, [registers]);
 
+  const currentMonthKey = String(todayKey).slice(0, 7);
+
+  const activeMonth = monthFilter || currentMonthKey;
+
+  // Months that have registers (newest first). The current month is
+  // always listed, even before the first register of the month is opened.
+  const monthOptions =
+    useMemo(() => {
+      const keys = new Set([currentMonthKey]);
+
+      registers.forEach((item) => {
+        const key = String(item.dateKey || "").slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(key)) keys.add(key);
+      });
+
+      return [...keys].sort().reverse().map((key) => {
+        const [year, month] = key.split("-").map(Number);
+        const label = new Date(year, month - 1, 1).toLocaleDateString(
+          "en-IN",
+          { month: "long", year: "numeric" }
+        );
+
+        return {
+          value: key,
+          label:
+            key === currentMonthKey
+              ? `${label} (this month)`
+              : label,
+        };
+      });
+    }, [registers, currentMonthKey]);
+
   const filteredRegisters =
     useMemo(() => {
       const term =
@@ -1715,9 +1788,14 @@ export default function CashRegister() {
             item.status ===
             statusFilter;
 
+          const matchesMonth =
+            activeMonth === "all" ||
+            String(item.dateKey || "").startsWith(activeMonth);
+
           return (
             matchesSearch &&
-            matchesStatus
+            matchesStatus &&
+            matchesMonth
           );
         }
       );
@@ -1747,7 +1825,41 @@ export default function CashRegister() {
       registers,
       search,
       statusFilter,
+      activeMonth,
     ]);
+
+  // Cash sessions + holiday days, newest date first. Holidays only show
+  // under "All" / "Holiday" and follow the month and search filters.
+  const historyRows =
+    useMemo(() => {
+      const term = search.trim().toLowerCase();
+
+      const holidayRows =
+        statusFilter === "all" || statusFilter === "holiday"
+          ? holidays
+            .filter((item) => {
+              const matchesMonth =
+                activeMonth === "all" ||
+                String(item.dateKey || "").startsWith(activeMonth);
+
+              const matchesSearch =
+                !term ||
+                "holiday".includes(term) ||
+                String(item.dateKey || "").toLowerCase().includes(term) ||
+                String(item.attendantName || "").toLowerCase().includes(term);
+
+              return matchesMonth && matchesSearch;
+            })
+            .map((item) => ({ ...item, isHoliday: true }))
+          : [];
+
+      return [...filteredRegisters, ...holidayRows].sort((a, b) => {
+        const dateA = String(a.dateKey || "");
+        const dateB = String(b.dateKey || "");
+
+        return dateA === dateB ? 0 : dateA < dateB ? 1 : -1;
+      });
+    }, [filteredRegisters, holidays, search, statusFilter, activeMonth]);
 
   // ----------------------------------------------------------
   // DENOMINATION HANDLER
@@ -4329,6 +4441,38 @@ export default function CashRegister() {
     setEntryModal({ mode: "create", id: null, status: "closed" });
   };
 
+  // "Forgot" in the dashboard popup lands here with the missed date:
+  // open Add Entry for that day, then clear the navigation state.
+  useEffect(() => {
+    const wanted = location.state?.addEntryDate;
+
+    if (!wanted) return;
+
+    openCreateEntry();
+    setEntryDate(wanted);
+    navigate(location.pathname, { replace: true, state: null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
+
+  const handleDeleteHoliday = async (item) => {
+    const confirmed = window.confirm(
+      `Remove the holiday on ${formatDate(item.dateKey)}?\n\nThe dashboard will ask about this day again until a session is added.`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(item.id);
+
+    try {
+      await deleteDoc(doc(db, "cashHolidays", item.id));
+    } catch (firebaseError) {
+      console.error("Delete holiday error:", firebaseError);
+      alert(firebaseError.message || "Unable to remove this holiday.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const openEditEntry = (item) => {
     setEntryExpenses(
       getExpenseList(item).map((expense) => makeExpenseRow(expense))
@@ -4473,6 +4617,19 @@ export default function CashRegister() {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+
+        // A real session now exists for this day, so drop its holiday mark.
+        const holidayMark = holidays.find(
+          (entry) => entry.dateKey === dateFields.dateKey
+        );
+
+        if (holidayMark) {
+          try {
+            await deleteDoc(doc(db, "cashHolidays", holidayMark.id));
+          } catch (holidayError) {
+            console.error("Holiday cleanup failed:", holidayError);
+          }
+        }
       } else {
         const item = registers.find((r) => r.id === entryModal.id);
 
@@ -5213,98 +5370,6 @@ export default function CashRegister() {
 
             <>
 
-              {/* EXPENSES */}
-
-              <div className="cash-panel">
-
-                <div className="cash-panel-head">
-                  <div className="cash-panel-icon red">
-                    <Receipt size={16} />
-                  </div>
-
-                  <div>
-                    <div className="cash-section-label">
-                      EXPENSES
-                    </div>
-                    <h3>Today's expenses</h3>
-                  </div>
-
-                  <div className="cash-panel-total red">
-                    {formatCurrency(
-                      dayTotals.expenses
-                    )}
-                  </div>
-                </div>
-
-                {openRegister && (
-                  <div className="cash-expense-form">
-                    <input
-                      type="text"
-                      className="cash-expense-reason"
-                      placeholder="Reason (e.g. Tea, Paper, Electricity)"
-                      value={expenseReason}
-                      onChange={(event) =>
-                        setExpenseReason(
-                          event.target.value
-                        )
-                      }
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          handleAddExpense();
-                        }
-                      }}
-                      maxLength={80}
-                    />
-
-                    <div className="cash-expense-money">
-                      <b>₹</b>
-                      <input
-                        type="number"
-                        onWheel={(event) => event.currentTarget.blur()}
-                        min="0"
-                        step="any"
-                        inputMode="decimal"
-                        placeholder="Amount"
-                        value={expenseAmount}
-                        onChange={(event) =>
-                          setExpenseAmount(
-                            event.target.value
-                          )
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") {
-                            handleAddExpense();
-                          }
-                        }}
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      className="cash-expense-add"
-                      onClick={handleAddExpense}
-                      disabled={savingExpense}
-                    >
-                      {savingExpense ? (
-                        <RefreshCw
-                          size={14}
-                          className="spin"
-                        />
-                      ) : (
-                        <Plus size={14} />
-                      )}
-                      Add
-                    </button>
-                  </div>
-                )}
-
-                {renderExpenseRows(
-                  currentExpenses,
-                  Boolean(openRegister)
-                )}
-
-              </div>
-
               {/* CREDIT */}
 
               <div className="cash-panel">
@@ -5821,12 +5886,35 @@ export default function CashRegister() {
 
           </div>
 
+          <div className="cash-month-select">
+            <CalendarDays size={15} />
+
+            <select
+              value={activeMonth}
+              onChange={(event) =>
+                setMonthFilter(event.target.value)
+              }
+              aria-label="Select month"
+            >
+              {monthOptions.map((option) => (
+                <option
+                  key={option.value}
+                  value={option.value}
+                >
+                  {option.label}
+                </option>
+              ))}
+              <option value="all">All months</option>
+            </select>
+          </div>
+
           <div className="cash-filter">
 
             {[
               ["all", "All"],
               ["open", "Open"],
               ["closed", "Closed"],
+              ["holiday", "Holiday"],
             ].map(
               ([
                 value,
@@ -5867,7 +5955,7 @@ export default function CashRegister() {
             registers...
 
           </div>
-        ) : filteredRegisters.length ===
+        ) : historyRows.length ===
           0 ? (
           <div className="cash-empty">
 
@@ -5911,7 +5999,52 @@ export default function CashRegister() {
 
               <tbody>
 
-                {filteredRegisters.map((item) => {
+                {historyRows.map((item) => {
+                  if (item.isHoliday) {
+                    return (
+                      <tr key={`holiday-${item.id}`} className="cash-holiday-row">
+                        <td data-label="Status">
+                          <span className="cash-table-status holiday">
+                            <i />
+                            Holiday
+                          </span>
+                        </td>
+
+                        <td data-label="Date">
+                          <strong>{formatDate(item.dateKey)}</strong>
+                          <small>
+                            {item.attendantName
+                              ? `Marked by ${item.attendantName}`
+                              : ""}
+                          </small>
+                        </td>
+
+                        <td colSpan={7} className="cash-holiday-note" data-label="">
+                          Holiday - no cash session
+                        </td>
+
+                        <td className="cash-actions-td" data-label="">
+                          <div className="cash-row-actions">
+                            <button
+                              type="button"
+                              className="cash-icon-btn danger"
+                              onClick={() => handleDeleteHoliday(item)}
+                              disabled={deletingId === item.id}
+                              aria-label="Remove holiday"
+                              title="Remove holiday"
+                            >
+                              {deletingId === item.id ? (
+                                <RefreshCw size={14} className="spin" />
+                              ) : (
+                                <Trash2 size={14} />
+                              )}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }
+
                   const itemDifference = getOverallDifference(item);
                   const itemDiffWithout = getDifferenceWithoutCredit(item);
                   const itemClosingTotal = getClosingTotal(item);
@@ -6358,7 +6491,7 @@ export default function CashRegister() {
             }}
           >
 
-            <div className="cash-modal wide">
+            <div className="cash-modal wide cash-close-modal">
 
               <div className="cash-modal-head">
 
@@ -6421,14 +6554,14 @@ export default function CashRegister() {
                 setClosingDigital
               )}
 
-              <div className="cash-modal-block">
+              <div className="cash-modal-block block-expense">
                 <div className="cash-modal-block-head">
                   <div>
-                    <span className="cash-section-label">
-                      EXPENSES
-                    </span>
+                    <h3 className="cash-modal-block-title">
+                      Expenses
+                    </h3>
                     <p>
-                      Added during the day.
+                      Add or remove today's expenses before closing.
                     </p>
                   </div>
 
@@ -6441,22 +6574,75 @@ export default function CashRegister() {
                   </strong>
                 </div>
 
+                <div className="cash-expense-form">
+                  <input
+                    type="text"
+                    className="cash-expense-reason"
+                    placeholder="Reason (e.g. Tea, Paper, Electricity)"
+                    value={expenseReason}
+                    onChange={(event) =>
+                      setExpenseReason(event.target.value)
+                    }
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        handleAddExpense();
+                      }
+                    }}
+                    maxLength={80}
+                  />
+
+                  <div className="cash-expense-money">
+                    <b>₹</b>
+                    <input
+                      type="number"
+                      onWheel={(event) => event.currentTarget.blur()}
+                      min="0"
+                      step="any"
+                      inputMode="decimal"
+                      placeholder="Amount"
+                      value={expenseAmount}
+                      onChange={(event) =>
+                        setExpenseAmount(event.target.value)
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          handleAddExpense();
+                        }
+                      }}
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    className="cash-expense-add"
+                    onClick={handleAddExpense}
+                    disabled={savingExpense}
+                  >
+                    {savingExpense ? (
+                      <RefreshCw size={14} className="spin" />
+                    ) : (
+                      <Plus size={14} />
+                    )}
+                    Add
+                  </button>
+                </div>
+
                 {renderExpenseRows(
                   [...getExpenseList(openRegister)].sort(
                     (a, b) =>
                       Number(b?.createdAtMs || 0) -
                       Number(a?.createdAtMs || 0)
                   ),
-                  false
+                  true
                 )}
               </div>
 
-              <div className="cash-modal-block">
+              <div className="cash-modal-block block-credit">
                 <div className="cash-modal-block-head">
                   <div>
-                    <span className="cash-section-label">
-                      CREDIT (LOAN)
-                    </span>
+                    <h3 className="cash-modal-block-title">
+                      Credit (LOAN)
+                    </h3>
                     <p>
                       Re-enter the final credit / loan list.
                     </p>
@@ -7579,7 +7765,7 @@ export default function CashRegister() {
             <p className="cash-export-note">
               {exportTarget === "credit"
                 ? `Exports all ${allCreditHistory.length} credit / loan record(s) from every day.`
-                : `Exports the ${filteredRegisters.length} record(s) shown in the list below, using the current search and status filter.`}
+                : `Exports the ${filteredRegisters.length} record(s) shown in the list below, using the selected month, search and status filter.`}
             </p>
           </div>
         </div>

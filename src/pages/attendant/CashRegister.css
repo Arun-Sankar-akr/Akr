@@ -1634,6 +1634,23 @@ body:has(.cash-modal-overlay) {
     background: var(--cr-green-soft);
 }
 
+.cash-table-status.holiday {
+    color: var(--cr-orange, #d97706);
+    background: var(--cr-orange-soft, rgba(245, 158, 11, .14));
+}
+
+.cash-holiday-row td {
+    background: var(--cr-orange-soft, rgba(245, 158, 11, .06));
+}
+
+.cash-holiday-note {
+    font-size: 13px;
+    font-weight: 600;
+    font-style: italic;
+    text-align: center;
+    color: var(--cr-text-2);
+}
+
 .cash-difference {
     padding: 4px 10px;
     display: inline-block;
@@ -3806,4 +3823,134 @@ body:has(.cash-modal-overlay) {
 .cash-expense-amount,
 .cash-credit-amount {
     font-family: var(--cr-display);
+}
+.cash-money-grid>.cash-panel:only-child {
+    grid-column: 1 / -1;
+}
+
+/* =========================================================
+   CLOSE REGISTER POPUP - highlighted sections + footer at end
+   ========================================================= */
+
+/* footer sits at the very end of the form instead of floating over it */
+.cash-close-modal .cash-modal-actions {
+    position: static;
+    margin: 22px 0 0;
+    padding: 16px 0 0;
+    background: transparent;
+    backdrop-filter: none;
+    border-top: 1px solid var(--cr-line);
+}
+
+/* each section is its own highlighted card */
+.cash-close-modal .cash-expected-box {
+    border: 1px solid var(--cr-blue);
+    border-left-width: 5px;
+    box-shadow: 0 6px 18px -10px var(--cr-blue);
+}
+
+.cash-close-modal .cash-split-col,
+.cash-close-modal .cash-split-digital {
+    border: 1px solid var(--cr-line);
+    padding: 14px;
+    border-radius: var(--cr-r-lg);
+    background: var(--cr-surface-2);
+    border-top: 4px solid var(--cr-blue);
+    box-shadow: var(--cr-shadow-sm);
+}
+
+.cash-close-modal .cash-split-digital {
+    border-top-color: var(--cr-orange);
+}
+
+.cash-close-modal .cash-modal-block {
+    padding: 18px;
+    border-width: 1px;
+    border-left-width: 5px;
+    box-shadow: var(--cr-shadow-sm);
+}
+
+.cash-close-modal .cash-modal-block.block-expense {
+    border-color: var(--cr-red-line);
+    border-left-color: var(--cr-red);
+    background: linear-gradient(90deg, var(--cr-red-soft), transparent 55%), var(--cr-surface-2);
+}
+
+.cash-close-modal .cash-modal-block.block-credit {
+    border-color: var(--cr-green-line);
+    border-left-color: var(--cr-green);
+    background: linear-gradient(90deg, var(--cr-green-soft), transparent 55%), var(--cr-surface-2);
+}
+
+.cash-close-modal .cash-modal-block .cash-section-label {
+    font-weight: 700;
+    letter-spacing: .08em;
+}
+
+.cash-close-modal .cash-close-preview {
+    padding: 14px;
+    border: 1px solid var(--cr-orange);
+    border-left-width: 5px;
+    border-radius: var(--cr-r-lg);
+    background: var(--cr-orange-soft);
+}
+
+.cash-close-modal .cash-modal-grand {
+    box-shadow: 0 10px 26px -12px rgba(0, 0, 0, .45);
+}
+
+.cash-close-modal .cash-modal-block-title {
+    margin: 0;
+    color: var(--cr-ink);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.cash-close-modal .block-expense .cash-modal-block-title {
+    color: var(--cr-red);
+}
+
+.cash-close-modal .block-credit .cash-modal-block-title {
+    color: var(--cr-green);
+}
+
+/* month dropdown in Cash sessions */
+.cash-month-select {
+    height: 44px;
+    padding: 0 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--cr-primary);
+    border: 1px solid var(--cr-line);
+    border-radius: 14px;
+    background: var(--cr-surface-2);
+}
+
+.cash-month-select select {
+    height: 100%;
+    padding-right: 4px;
+    color: var(--cr-ink);
+    font-size: 13px;
+    font-weight: 600;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.cash-month-select select option {
+    color: #111;
+    background: #fff;
+}
+
+@media (max-width: 760px) {
+    .cash-month-select {
+        width: 100%;
+    }
+
+    .cash-month-select select {
+        flex: 1;
+    }
 }

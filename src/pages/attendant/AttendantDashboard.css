@@ -1764,13 +1764,36 @@
     background: transparent;
 }
 
+.att-cal-day.holiday {
+    color: #ffffff;
+    background: #ff0303;
+    border-color: #ff0303;
+    box-shadow: 0 6px 14px rgba(220, 38, 38, .32);
+}
+
+:root[data-theme="dark"] .att-cal-day.holiday {
+    background: #ef4444;
+    border-color: #ef4444;
+}
+
 .att-cal-day.today {
     border-color: var(--ud-orange);
+}
+
+.att-cal-day.holiday.today {
+    border-color: var(--ud-ink);
 }
 
 .att-cal-day.selected {
     background: var(--ud-solid);
     color: var(--ud-on-solid);
+}
+
+/* a selected holiday stays red, with a ring to show the selection */
+.att-cal-day.selected.holiday {
+    background: #dc2626;
+    color: #ffffff;
+    box-shadow: 0 0 0 2px var(--ud-card-solid), 0 0 0 4px #dc2626;
 }
 
 .att-cal-day:active {
@@ -2091,5 +2114,232 @@
     .att-cal-title-text,
     .att-cal-today {
         animation: none !important;
+    }
+}
+
+
+/* =========================================================
+   MISSING CASH SESSION POPUP  (Holiday / Forgot)
+   ========================================================= */
+
+.att-gap-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    padding: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: rgba(18, 14, 30, .5);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    animation: att-gap-fade .2s ease both;
+}
+
+:root[data-theme="dark"] .att-gap-overlay {
+    background: rgba(0, 0, 0, .66);
+}
+
+.att-gap-modal {
+    width: min(430px, 100%);
+    max-height: calc(100dvh - 36px);
+    margin: auto;
+    padding: 28px 24px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    overflow-y: auto;
+    border-radius: 28px;
+    border: 1px solid var(--ud-card-line);
+    background: var(--ud-card-solid);
+    color: var(--ud-ink);
+    box-shadow: 0 30px 70px rgba(30, 20, 70, .32);
+    animation: att-gap-pop .26s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+:root[data-theme="dark"] .att-gap-modal {
+    box-shadow: 0 30px 70px rgba(0, 0, 0, .7), inset 0 1px 0 rgba(212, 175, 55, .1);
+}
+
+.att-gap-icon {
+    width: 56px;
+    height: 56px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 18px;
+    color: var(--ud-warn);
+    background: color-mix(in srgb, var(--ud-warn) 16%, transparent);
+}
+
+.att-gap-count {
+    padding: 4px 12px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .4px;
+    border-radius: 999px;
+    color: var(--ud-ink-2);
+    background: var(--ud-pill);
+    border: 1px solid var(--ud-pill-line);
+}
+
+.att-gap-modal h3 {
+    margin: 2px 0 0;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -.2px;
+    color: var(--ud-ink);
+}
+
+.att-gap-modal p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--ud-ink-2);
+}
+
+.att-gap-modal p strong {
+    color: var(--ud-ink);
+    font-weight: 800;
+}
+
+.att-gap-error {
+    width: 100%;
+    margin-top: 4px !important;
+    padding: 10px 12px;
+    font-size: 12.5px !important;
+    font-weight: 600;
+    line-height: 1.45;
+    border-radius: 14px;
+    color: var(--ud-neg) !important;
+    background: color-mix(in srgb, var(--ud-neg) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--ud-neg) 30%, transparent);
+}
+
+.att-gap-actions {
+    width: 100%;
+    margin-top: 12px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.att-gap-btn {
+    min-width: 0;
+    padding: 14px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    text-align: left;
+    font-family: inherit;
+    cursor: pointer;
+    border-radius: 18px;
+    border: 1px solid var(--ud-line);
+    transition: transform .15s ease, box-shadow .15s ease, opacity .15s ease;
+}
+
+.att-gap-btn svg {
+    flex-shrink: 0;
+}
+
+.att-gap-btn span {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.att-gap-btn b {
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.att-gap-btn small {
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    opacity: .75;
+}
+
+.att-gap-btn.holiday {
+    color: var(--ud-ink);
+    background: var(--ud-pill);
+    border-color: var(--ud-pill-line);
+}
+
+.att-gap-btn.forgot {
+    color: var(--ud-on-solid);
+    background: var(--ud-solid);
+    border-color: transparent;
+}
+
+.att-gap-btn:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 24px rgba(30, 20, 70, .18);
+}
+
+.att-gap-btn:active:not(:disabled) {
+    transform: translateY(0) scale(.98);
+}
+
+.att-gap-btn:focus-visible {
+    outline: 2px solid var(--ud-warn);
+    outline-offset: 2px;
+}
+
+.att-gap-btn:disabled {
+    opacity: .55;
+    cursor: wait;
+}
+
+@keyframes att-gap-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes att-gap-pop {
+    from { opacity: 0; transform: translateY(14px) scale(.96); }
+    to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 480px) {
+    .att-gap-overlay {
+        padding: 0;
+        align-items: flex-end;
+    }
+
+    .att-gap-modal {
+        width: 100%;
+        max-height: 92dvh;
+        margin: 0;
+        border-radius: 28px 28px 0 0;
+        padding: 24px 18px max(22px, env(safe-area-inset-bottom));
+    }
+
+    .att-gap-actions {
+        grid-template-columns: 1fr;
+    }
+
+    .att-gap-btn {
+        justify-content: flex-start;
+        padding: 14px 16px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .att-gap-overlay,
+    .att-gap-modal {
+        animation: none;
+    }
+
+    .att-gap-btn {
+        transition: none;
     }
 }

@@ -5,6 +5,7 @@ import {
   Banknote,
   ChevronLeft,
   ChevronRight,
+  CalendarDays,
   Clock,
   CreditCard,
   Eye,
@@ -23,7 +24,17 @@ import {
   WalletCards,
   Zap,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  collection,
+  doc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from "firebase/firestore";
+import { db } from "../../services/firebase";
 import { useAuth } from "../../context/AuthContext";
 import { useTransactions } from "../../hooks/useTransactions";
 import { formatCurrency } from "../../utils/currency";
@@ -41,6 +52,23 @@ function getDateKey(date = new Date()) {
   const day = String(date.getDate()).padStart(2, "0");
 
   return `${year}-${month}-${day}`;
+}
+
+/* How many past days are checked for a missing cash session. */
+const GAP_LOOKBACK_DAYS = 30;
+
+function parseDateKey(key) {
+  const [year, month, day] = String(key).split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function formatGapDate(key) {
+  return parseDateKey(key).toLocaleDateString("en-IN", {
+    weekday: "long",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 function formatTime(timestamp) {
@@ -279,6 +307,8 @@ export default function AttendantDashboard() {
     error,
   } = useTransactions(100);
 
+  const navigate = useNavigate();
+
   const [search, setSearch] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("all");
   const [hideAmounts, setHideAmounts] = useState(false);
@@ -288,6 +318,128 @@ export default function AttendantDashboard() {
   const registerProfit = useRegisterProfit(user?.uid);
 
   const money = (value) => (hideAmounts ? "₹ ••••" : formatCurrency(value));
+
+  /* ---- missing cash-session popup ----
+   * A past day with NO cash session and NO holiday mark means the register
+   * was not opened / closed that day. The attendant answers:
+   *   1. Holiday -> saved in `cashHolidays`, never asked again for that day
+   *   2. Forgot  -> opens Cash Register > Add Entry for that day
+   * Only days from the first-ever session up to yesterday are checked
+   * (max GAP_LOOKBACK_DAYS back), so a new account is never nagged. */
+  const [sessionDays, setSessionDays] = useState(null); // string[] | null
+  const [holidayDays, setHolidayDays] = useState(null); // string[] | null
+  const [gapSaving, setGapSaving] = useState(false);
+  const [gapSkipped, setGapSkipped] = useState([]);
+  const [gapError, setGapError] = useState("");
+
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+
+    const sessionsQuery = query(
+      collection(db, "cashRegisters"),
+      where("attendantId", "==", user.uid)
+    );
+    const holidaysQuery = query(
+      collection(db, "cashHolidays"),
+      where("attendantId", "==", user.uid)
+    );
+
+    const stopSessions = onSnapshot(
+      sessionsQuery,
+      (snap) =>
+        setSessionDays(
+          snap.docs.map((item) => item.data().dateKey).filter(Boolean)
+        ),
+      (err) => {
+        console.error("Cash session check failed:", err);
+        setSessionDays([]);
+      }
+    );
+
+    const stopHolidays = onSnapshot(
+      holidaysQuery,
+      (snap) =>
+        setHolidayDays(
+          snap.docs.map((item) => item.data().dateKey).filter(Boolean)
+        ),
+      (err) => {
+        console.error("Holiday check failed:", err);
+        setHolidayDays([]);
+      }
+    );
+
+    return () => {
+      stopSessions();
+      stopHolidays();
+    };
+  }, [user?.uid]);
+
+  const missingDays = useMemo(() => {
+    if (!sessionDays || !holidayDays || sessionDays.length === 0) return [];
+
+    const known = new Set([...sessionDays, ...holidayDays]);
+    const first = [...sessionDays].sort()[0];
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const floor = new Date(today);
+    floor.setDate(floor.getDate() - GAP_LOOKBACK_DAYS);
+
+    const cursor = parseDateKey(first);
+    if (cursor < floor) cursor.setTime(floor.getTime());
+
+    const days = [];
+
+    while (cursor < today) {
+      const key = getDateKey(cursor);
+      if (!known.has(key)) days.push(key);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+
+    return days;
+  }, [sessionDays, holidayDays]);
+
+  const pendingGaps = missingDays.filter((key) => !gapSkipped.includes(key));
+  const gapDate = pendingGaps[0] || null;
+
+  const handleGapHoliday = async () => {
+    if (!gapDate || !user?.uid) return;
+
+    setGapSaving(true);
+    setGapError("");
+
+    try {
+      await setDoc(doc(db, "cashHolidays", `${user.uid}_${gapDate}`), {
+        dateKey: gapDate,
+        monthKey: gapDate.slice(0, 7),
+        yearKey: gapDate.slice(0, 4),
+        attendantId: user.uid,
+        attendantName:
+          profile?.name || profile?.displayName || user?.displayName || "Attendant",
+        type: "holiday",
+        createdAt: serverTimestamp(),
+      });
+    } catch (err) {
+      console.error("Save holiday failed:", err);
+      setGapError(
+        err?.code === "permission-denied"
+          ? "You don't have permission to save this. Please contact the admin."
+          : err?.message || "Unable to save the holiday."
+      );
+    } finally {
+      setGapSaving(false);
+    }
+  };
+
+  const handleGapForgot = () => {
+    if (!gapDate) return;
+
+    const target = gapDate;
+    setGapError("");
+    setGapSkipped((list) => [...list, target]);
+    navigate("/attendant/cash", { state: { addEntryDate: target } });
+  };
 
   const transactions = Array.isArray(rawTransactions) ? rawTransactions : [];
 
@@ -689,6 +841,8 @@ export default function AttendantDashboard() {
       byDay[entry.dateKey] = (byDay[entry.dateKey] || 0) + entry.profit;
     });
 
+    const holidaySet = new Set(holidayDays || []);
+
     const days = Array.from({ length: daysInMonth }, (_, index) => {
       const date = new Date(year, month, index + 1);
       const key = getDateKey(date);
@@ -700,6 +854,7 @@ export default function AttendantDashboard() {
         has: key in byDay,
         today: key === todayKey,
         future: key > todayKey,
+        holiday: holidaySet.has(key),
         label: date.toLocaleDateString("en-IN", {
           weekday: "short",
           day: "numeric",
@@ -726,7 +881,7 @@ export default function AttendantDashboard() {
       isCurrent:
         year === new Date().getFullYear() && month === new Date().getMonth(),
     };
-  }, [calMonth, registerProfit]);
+  }, [calMonth, registerProfit, holidayDays]);
 
   const shiftMonth = (delta) => {
     setCalDir(delta > 0 ? 1 : -1);
@@ -1547,7 +1702,7 @@ export default function AttendantDashboard() {
                   d.key === calSelected ? " selected" : ""
                 }${d.total < 0 ? " loss" : ""}${d.future ? " future" : ""}${
                   d.has && d.total !== 0 ? " has" : ""
-                }`}
+                }${d.holiday ? " holiday" : ""}`}
                 style={{
                   "--lvl": Math.abs(d.total) / calendar.max,
                   "--d": dayIndex,
@@ -1555,8 +1710,13 @@ export default function AttendantDashboard() {
                 onClick={() =>
                   setCalSelected((cur) => (cur === d.key ? null : d.key))
                 }
+                title={d.holiday ? "Holiday - shop closed" : undefined}
                 aria-label={`${d.label}: ${
-                  hideAmounts ? "hidden" : formatSigned(d.total)
+                  d.holiday
+                    ? "holiday"
+                    : hideAmounts
+                      ? "hidden"
+                      : formatSigned(d.total)
                 }`}
               >
                 {d.day}
@@ -1579,7 +1739,9 @@ export default function AttendantDashboard() {
                 {hideAmounts
                   ? "₹ ••••"
                   : calPicked
-                    ? calPicked.future
+                    ? calPicked.holiday && calPicked.total === 0
+                      ? "Holiday"
+                      : calPicked.future
                       ? "No data yet"
                       : formatSigned(calPicked.total)
                     : formatSigned(calendar.total)}
@@ -1597,6 +1759,66 @@ export default function AttendantDashboard() {
 
         </div>
       </div>
+
+      {/* MISSING CASH SESSION POPUP */}
+      {gapDate && (
+        <div className="att-gap-overlay" role="dialog" aria-modal="true" aria-labelledby="att-gap-title">
+          <div className="att-gap-modal">
+            <div className="att-gap-icon">
+              <CalendarDays size={24} />
+            </div>
+
+            {pendingGaps.length > 1 && (
+              <span className="att-gap-count">
+                {pendingGaps.length} days to check
+              </span>
+            )}
+
+            <h3 id="att-gap-title">Cash history not entered</h3>
+
+            <p>
+              The cash register was not opened / closed on{" "}
+              <strong>{formatGapDate(gapDate)}</strong>.
+              <br />
+              Did you forget?
+            </p>
+
+            {gapError && (
+              <p className="att-gap-error" role="alert">
+                {gapError}
+              </p>
+            )}
+
+            <div className="att-gap-actions">
+              <button
+                type="button"
+                className="att-gap-btn holiday"
+                onClick={handleGapHoliday}
+                disabled={gapSaving}
+              >
+                <Sun size={17} />
+                <span>
+                  <b>1. Holiday</b>
+                  <small>Shop was closed</small>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="att-gap-btn forgot"
+                onClick={handleGapForgot}
+                disabled={gapSaving}
+              >
+                <Clock size={17} />
+                <span>
+                  <b>2. Forgot</b>
+                  <small>Add the entry now</small>
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* FLOATING CALCULATOR */}
       <FloatingCalculator />
